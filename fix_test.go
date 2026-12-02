@@ -6,152 +6,245 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-func TestAutoFix(t *testing.T) {
-	tempDir := t.TempDir()
-	protoContent := `syntax = "proto3";
+const fixInput = `syntax = "proto3";
 
 package test.v1;
 
+import "google/api/client.proto";
+
 service LibraryService {
-  rpc GetBook(BadBookRequest) returns (Book);
+  rpc GetBook(GetBookRequest) returns (Book) {
+    option (google.api.method_signature) = "wrong";
+  }
+  rpc GetShelf(GetShelfRequest) returns (Book) {
+    option (google.api.method_signature) = "id";
+  }
+  // The suggestion would drop "revision", so this stays as it is.
+  rpc GetPage(GetPageRequest) returns (Book) {
+    option (google.api.method_signature) = "revision";
+  }
 }
 
-message BadBookRequest {
+message GetPageRequest {
   string name = 1;
+  string revision = 2;
+}
+
+message GetBookRequest {
+  string name = 1;
+}
+
+message GetShelfRequest {
+  string id = 1;
 }
 
 message Book {
   string name = 1;
   uint32 total_pages = 2;
-}
-
-enum BookStatus {
-  unspecified = 0;
-  active = 1;
+  string author_name = 3;
 }
 `
-	protoFile := filepath.Join(tempDir, "test.proto")
-	if err := os.WriteFile(protoFile, []byte(protoContent), 0644); err != nil {
+
+func writeProto(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "test.proto")
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
 		t.Fatalf("failed to write proto file: %v", err)
 	}
 
-	results, err := FixFiles(context.Background(), []string{protoFile}, FixOptions{
-		DryRun: false,
-	})
+	return path
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("failed to read file: %v", err)
+	}
+
+	return string(data)
+}
+
+// Only the method signature whose fields exist is rewritten. Renames, type
+// changes and signatures naming missing fields are left alone.
+func TestAutoFixOnlyAppliesSafeFixes(t *testing.T) {
+	path := writeProto(t, fixInput)
+	results, err := FixFiles(context.Background(), []string{path}, FixOptions{})
 	if err != nil {
 		t.Fatalf("FixFiles failed: %v", err)
 	}
-
-	if len(results) == 0 {
-		t.Fatalf("expected fixes, got none")
+	if len(results) != 1 || results[0].Fixed != 1 {
+		t.Fatalf("expected exactly one fix, got %+v", results)
 	}
-
-	fixedContentBytes, err := os.ReadFile(protoFile)
-	if err != nil {
-		t.Fatalf("failed to read fixed file: %v", err)
+	want := strings.Replace(fixInput, `= "wrong";`, `= "name";`, 1)
+	if got := readFile(t, path); got != want {
+		t.Errorf("unexpected result:\n%s", got)
 	}
-	fixedContent := string(fixedContentBytes)
-
-	// Verify BadBookRequest was fixed to GetBookRequest in rpc GetBook
-	if !strings.Contains(fixedContent, "rpc GetBook(GetBookRequest) returns (Book);") {
-		t.Errorf("expected rpc GetBook(GetBookRequest), got:\n%s", fixedContent)
-	}
-
-	// Verify uint32 was fixed to int32 (AIP-141)
-	if !strings.Contains(fixedContent, "int32 total_pages = 2;") {
-		t.Errorf("expected int32 total_pages, got:\n%s", fixedContent)
-	}
-
-	// Verify enum name fixed to BookState (AIP-216) and values to upper snake (AIP-126)
-	if !strings.Contains(fixedContent, "enum BookState") {
-		t.Errorf("expected enum BookState, got:\n%s", fixedContent)
-	}
-	if !strings.Contains(fixedContent, "UNSPECIFIED = 0;") {
-		t.Errorf("expected UNSPECIFIED = 0, got:\n%s", fixedContent)
-	}
-	if !strings.Contains(fixedContent, "ACTIVE = 1;") {
-		t.Errorf("expected ACTIVE = 1, got:\n%s", fixedContent)
+	if _, err := compileFiles(context.Background(), []string{"test.proto"}, []string{filepath.Dir(path)}, nil); err != nil {
+		t.Errorf("fixed file does not compile: %v", err)
 	}
 }
 
 func TestAutoFixFilter(t *testing.T) {
-	tempDir := t.TempDir()
-	protoContent := `syntax = "proto3";
-
-package test.v1;
-
-message Book {
-  uint32 total_pages = 1;
-  string author_name = 2;
+	for name, opts := range map[string]FixOptions{
+		"other rule":      {Rules: []string{"AIP_0191_JAVA_PACKAGE"}, Except: []string{"AIP_0191_JAVA_PACKAGE"}},
+		"except category": {Except: []string{"AIP_CRUD"}},
+	} {
+		path := writeProto(t, fixInput)
+		if _, err := FixFiles(context.Background(), []string{path}, opts); err != nil {
+			t.Fatalf("%s: FixFiles failed: %v", name, err)
+		}
+		if got := readFile(t, path); got != fixInput {
+			t.Errorf("%s: file should be unchanged:\n%s", name, got)
+		}
+	}
 }
-`
-	protoFile := filepath.Join(tempDir, "test.proto")
-	if err := os.WriteFile(protoFile, []byte(protoContent), 0644); err != nil {
-		t.Fatalf("failed to write proto file: %v", err)
+
+// Preset categories used to match nothing, which read as a clean result.
+func TestAutoFixPresetCategories(t *testing.T) {
+	for _, category := range []string{"AIP", "AIP_CORE", "AIP_RECOMMENDED", "AIP_CRUD", "AIP_NOLANG", "AIP_0131"} {
+		path := writeProto(t, fixInput)
+		results, err := FixFiles(context.Background(), []string{path}, FixOptions{Categories: []string{category}})
+		if err != nil {
+			t.Fatalf("%s: FixFiles failed: %v", category, err)
+		}
+		if len(results) != 1 {
+			t.Errorf("%s: expected a fix, got %+v", category, results)
+		}
 	}
 
-	// Fix only AIP-141 (forbidden types: uint32 -> int32), ignoring AIP-122 (name suffix)
-	results, err := FixFiles(context.Background(), []string{protoFile}, FixOptions{
-		Rules: []string{"AIP_0141_FORBIDDEN_TYPES"},
-	})
-	if err != nil {
-		t.Fatalf("FixFiles failed: %v", err)
-	}
-	if len(results) == 0 {
-		t.Fatalf("expected fixes, got none")
-	}
-
-	contentBytes, err := os.ReadFile(protoFile)
-	if err != nil {
-		t.Fatalf("failed to read file: %v", err)
-	}
-	content := string(contentBytes)
-
-	// total_pages should be fixed to int32
-	if !strings.Contains(content, "int32 total_pages = 1;") {
-		t.Errorf("expected int32 total_pages, got:\n%s", content)
-	}
-	// author_name should NOT be modified because AIP_0122 was filtered out
-	if !strings.Contains(content, "string author_name = 2;") {
-		t.Errorf("expected author_name to remain unchanged, got:\n%s", content)
+	_, err := FixFiles(context.Background(), []string{writeProto(t, fixInput)}, FixOptions{Categories: []string{"AIP_TYPO"}})
+	if err == nil {
+		t.Error("expected an error for an unknown category")
 	}
 }
 
 func TestAutoFixDryRun(t *testing.T) {
-	tempDir := t.TempDir()
-	protoContent := `syntax = "proto3";
-
-package test.v1;
-
-message Book {
-  uint32 total_pages = 1;
-}
-`
-	protoFile := filepath.Join(tempDir, "test.proto")
-	if err := os.WriteFile(protoFile, []byte(protoContent), 0644); err != nil {
-		t.Fatalf("failed to write proto file: %v", err)
-	}
-
-	results, err := FixFiles(context.Background(), []string{protoFile}, FixOptions{
-		DryRun: true,
-		Diff:   true,
-	})
+	path := writeProto(t, fixInput)
+	results, err := FixFiles(context.Background(), []string{path}, FixOptions{DryRun: true, Diff: true})
 	if err != nil {
 		t.Fatalf("FixFiles failed: %v", err)
 	}
-	if len(results) == 0 || results[0].Fixed == 0 {
-		t.Fatalf("expected fixes in dry-run result")
+	if len(results) != 1 || !strings.Contains(results[0].Diff, `+    option (google.api.method_signature) = "name";`) {
+		t.Fatalf("unexpected dry-run result: %+v", results)
 	}
-	if !strings.Contains(results[0].Diff, "-  uint32 total_pages = 1;") ||
-		!strings.Contains(results[0].Diff, "+  int32 total_pages = 1;") {
-		t.Errorf("unexpected diff: %s", results[0].Diff)
+	if readFile(t, path) != fixInput {
+		t.Errorf("file on disk was modified in dry-run mode")
+	}
+}
+
+const astInput = `edition = "2023";
+
+package test.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/resource.proto";
+
+service BookService {
+  rpc GetBook(GetBookRequest) returns (Book);
+  rpc ListBooks(ListBooksRequest) returns (Book) {}
+}
+
+message GetBookRequest {
+  string name = 1 [(buf.validate.field).required = true];
+}
+
+message ListBooksRequest {
+  string page_token = 1 [(buf.validate.field) = {
+    ignore: IGNORE_IF_ZERO_VALUE,
+    string: {min_len: 1}
+  }];
+  string filter = 2 [(buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE];
+  repeated string tags = 3 [(buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE];
+}
+
+message Book {
+  option (google.api.resource) = {
+    type: "test.example.com/Book"
+    pattern: "books/{book}"
+  };
+
+  string name = 1;
+  string title = 2; // The title.
+}
+`
+
+func TestAutoFixSyntaxTree(t *testing.T) {
+	path := writeProto(t, astInput)
+	if _, err := FixFiles(context.Background(), []string{path}, FixOptions{}); err != nil {
+		t.Fatalf("FixFiles failed: %v", err)
+	}
+	got := readFile(t, path)
+	for _, want := range []string{
+		`import "google/api/client.proto";`,
+		`import "google/api/field_behavior.proto";`,
+		`option (google.api.method_signature) = "name";`,
+		`string name = 1 [(buf.validate.field).required = true, (google.api.field_behavior) = REQUIRED];`,
+		"string page_token = 1 [(buf.validate.field) = {\n    string: {min_len: 1}\n  }];",
+		"string filter = 2;",
+		// A repeated field tracks no presence, so its ignore is meaningful.
+		"repeated string tags = 3 [(buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE];",
+		`singular: "book"`,
+		"  // The title.\n  string title = 2;\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
 	}
 
-	// Verify file on disk was NOT modified
-	diskContent, _ := os.ReadFile(protoFile)
-	if string(diskContent) != protoContent {
-		t.Errorf("file on disk was modified in dry-run mode")
+	results, err := FixFiles(context.Background(), []string{path}, FixOptions{})
+	if err != nil || len(results) != 0 {
+		t.Errorf("a second run should do nothing, got %+v, %v", results, err)
+	}
+}
+
+func TestSameContractRejectsOtherChanges(t *testing.T) {
+	compile := func(content string) protoreflect.FileDescriptor {
+		path := writeProto(t, content)
+		files, err := compileFiles(context.Background(), []string{"test.proto"}, []string{filepath.Dir(path)}, nil)
+		if err != nil {
+			t.Fatalf("compile: %v", err)
+		}
+
+		return files[0]
+	}
+	original := compile(astInput)
+	for name, change := range map[string][2]string{
+		"renamed field":         {"string title = 2;", "string heading = 2;"},
+		"changed rule":          {"min_len: 1", "min_len: 2"},
+		"meaningful ignore":     {"repeated string tags = 3 [(buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE];", "repeated string tags = 3;"},
+		"changed resource type": {"test.example.com/Book", "test.example.com/Tome"},
+	} {
+		same, err := sameContract(original, compile(strings.Replace(astInput, change[0], change[1], 1)))
+		if err != nil || same {
+			t.Errorf("%s: expected a difference (err %v)", name, err)
+		}
+	}
+}
+
+func TestAutoFixLeavesAcronymSingular(t *testing.T) {
+	input := strings.ReplaceAll(astInput, "Book {", "DPP {")
+	input = strings.ReplaceAll(input, "(Book)", "(DPP)")
+	input = strings.Replace(input, "example.com/Book", "example.com/DPP", 1)
+	path := writeProto(t, input)
+	if _, err := FixFiles(context.Background(), []string{path}, FixOptions{}); err != nil {
+		t.Fatalf("FixFiles failed: %v", err)
+	}
+	if got := readFile(t, path); strings.Contains(got, `"dPP`) {
+		t.Errorf("mangled acronym:\n%s", got)
+	}
+}
+
+func TestAutoFixSkipsMismatchedResourceType(t *testing.T) {
+	path := writeProto(t, strings.Replace(astInput, "example.com/Book", "example.com/Shelf", 1))
+	if _, err := FixFiles(context.Background(), []string{path}, FixOptions{}); err != nil {
+		t.Fatalf("FixFiles failed: %v", err)
+	}
+	if got := readFile(t, path); strings.Contains(got, "singular:") {
+		t.Errorf("singular added to a mistyped resource:\n%s", got)
 	}
 }

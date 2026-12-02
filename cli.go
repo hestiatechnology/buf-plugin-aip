@@ -26,92 +26,6 @@ type RuleMeta struct {
 	CategoryIDs []string `json:"category_ids"`
 }
 
-var knownFixableRules = map[string]bool{
-	"AIP_0122_EMBEDDED_RESOURCE":                  true,
-	"AIP_0122_NAME_SUFFIX":                        true,
-	"AIP_0123_NAME_NEVER_OPTIONAL":                true,
-	"AIP_0123_RESOURCE_REFERENCE_TYPE":            true,
-	"AIP_0126_UNSPECIFIED":                        true,
-	"AIP_0126_UPPER_SNAKE_VALUES":                 true,
-	"AIP_0128_RESOURCE_ANNOTATIONS_FIELD":         true,
-	"AIP_0128_RESOURCE_RECONCILING_FIELD":         true,
-	"AIP_0131_METHOD_SIGNATURE":                   true,
-	"AIP_0131_REQUEST_MESSAGE_NAME":               true,
-	"AIP_0131_RESPONSE_MESSAGE_NAME":              true,
-	"AIP_0131_SYNONYMS":                           true,
-	"AIP_0132_METHOD_SIGNATURE":                   true,
-	"AIP_0132_REQUEST_MESSAGE_NAME":               true,
-	"AIP_0132_RESPONSE_MESSAGE_NAME":              true,
-	"AIP_0133_METHOD_SIGNATURE":                   true,
-	"AIP_0133_REQUEST_MESSAGE_NAME":               true,
-	"AIP_0133_REQUEST_RESOURCE_FIELD":             true,
-	"AIP_0133_RESPONSE_LRO":                       true,
-	"AIP_0133_RESPONSE_MESSAGE_NAME":              true,
-	"AIP_0133_SYNONYMS":                           true,
-	"AIP_0134_METHOD_SIGNATURE":                   true,
-	"AIP_0134_REQUEST_MESSAGE_NAME":               true,
-	"AIP_0134_REQUEST_RESOURCE_FIELD":             true,
-	"AIP_0134_RESPONSE_LRO":                       true,
-	"AIP_0134_RESPONSE_MESSAGE_NAME":              true,
-	"AIP_0134_SYNONYMS":                           true,
-	"AIP_0135_METHOD_SIGNATURE":                   true,
-	"AIP_0135_REQUEST_MESSAGE_NAME":               true,
-	"AIP_0135_RESPONSE_LRO":                       true,
-	"AIP_0135_RESPONSE_MESSAGE_NAME":              true,
-	"AIP_0140_ABBREVIATIONS":                      true,
-	"AIP_0140_LOWER_SNAKE":                        true,
-	"AIP_0140_UNDERSCORES":                        true,
-	"AIP_0140_URI":                                true,
-	"AIP_0141_COUNT_SUFFIX":                       true,
-	"AIP_0141_FORBIDDEN_TYPES":                    true,
-	"AIP_0142_TIME_FIELD_NAMES":                   true,
-	"AIP_0142_TIME_FIELD_TYPE":                    true,
-	"AIP_0142_TIME_OFFSET_TYPE":                   true,
-	"AIP_0143_STANDARDIZED_CODES":                 true,
-	"AIP_0143_STRING_TYPE":                        true,
-	"AIP_0144_REQUEST_MESSAGE_NAME":               true,
-	"AIP_0148_HUMAN_NAMES":                        true,
-	"AIP_0148_USE_UID":                            true,
-	"AIP_0152_REQUEST_MESSAGE_NAME":               true,
-	"AIP_0152_REQUEST_RESOURCE_SUFFIX":            true,
-	"AIP_0152_RESPONSE_MESSAGE_NAME":              true,
-	"AIP_0154_FIELD_TYPE":                         true,
-	"AIP_0154_NO_DUPLICATE_ETAG":                  true,
-	"AIP_0158_REQUEST_SKIP_FIELD":                 true,
-	"AIP_0158_RESPONSE_PLURAL_FIRST_FIELD":        true,
-	"AIP_0160_FILTER_FIELD_NAME":                  true,
-	"AIP_0160_FILTER_FIELD_TYPE":                  true,
-	"AIP_0162_COMMIT_RESPONSE_MESSAGE_NAME":          true,
-	"AIP_0162_DELETE_REVISION_RESPONSE_MESSAGE_NAME": true,
-	"AIP_0162_ROLLBACK_RESPONSE_MESSAGE_NAME":        true,
-	"AIP_0162_TAG_REVISION_RESPONSE_MESSAGE_NAME":     true,
-	"AIP_0163_SYNONYMS":                           true,
-	"AIP_0164_RESPONSE_LRO":                       true,
-	"AIP_0164_RESPONSE_MESSAGE_NAME":              true,
-	"AIP_0165_REQUEST_FORCE_FIELD":                true,
-	"AIP_0165_RESPONSE_MESSAGE_NAME":              true,
-	"AIP_0165_RESPONSE_PURGE_COUNT_FIELD":         true,
-	"AIP_0165_RESPONSE_PURGE_SAMPLE_FIELD":        true,
-	"AIP_0191_CSHARP_NAMESPACE":                   true,
-	"AIP_0191_JAVA_PACKAGE":                       true,
-	"AIP_0191_PHP_NAMESPACE":                      true,
-	"AIP_0191_PROTO_VERSION":                      true,
-	"AIP_0191_RUBY_PACKAGE":                       true,
-	"AIP_0214_TTL_TYPE":                           true,
-	"AIP_0216_SYNONYMS":                           true,
-	"AIP_0216_VALUE_SYNONYMS":                     true,
-	"AIP_0217_RETURN_PARTIAL_SUCCESS_TYPE":        true,
-	"AIP_0217_SYNONYMS":                           true,
-	"AIP_0217_UNREACHABLE_FIELD_TYPE":             true,
-	"AIP_0231_REQUEST_NAMES_FIELD":                true,
-	"AIP_0233_REQUEST_REQUESTS_FIELD":             true,
-	"AIP_0233_RESPONSE_MESSAGE_NAME":              true,
-	"AIP_0234_REQUEST_REQUESTS_FIELD":             true,
-	"AIP_0234_RESPONSE_MESSAGE_NAME":              true,
-	"AIP_0235_REQUEST_NAMES_FIELD":                true,
-	"AIP_0235_RESPONSE_MESSAGE_NAME":              true,
-}
-
 // GetAllRules returns metadata for all available rules.
 func GetAllRules() ([]RuleMeta, error) {
 	registry := lint.NewRuleRegistry()
@@ -131,13 +45,6 @@ func GetAllRules() ([]RuleMeta, error) {
 		trimmedAIP := strings.TrimLeft(aipNum, "0")
 		ruleID := ruleNameToBufRuleID(name)
 
-		categoryIDs := []string{categoryAIP, "AIP_" + aipNum}
-		if group == "core" {
-			categoryIDs = append(categoryIDs, categoryAIPCore)
-		} else if group == "client-libraries" {
-			categoryIDs = append(categoryIDs, categoryAIPClientLibs)
-		}
-
 		metas = append(metas, RuleMeta{
 			ID:          ruleID,
 			RawName:     string(name),
@@ -147,8 +54,8 @@ func GetAllRules() ([]RuleMeta, error) {
 			DocURL:      fmt.Sprintf("https://linter.aip.dev/%s/%s", trimmedAIP, parts[2]),
 			SpecURL:     fmt.Sprintf("https://aip.dev/%s", trimmedAIP),
 			IsDefault:   group == "core",
-			Fixable:     knownFixableRules[ruleID],
-			CategoryIDs: categoryIDs,
+			Fixable:     isSafeFixRule(ruleID),
+			CategoryIDs: ruleCategories(name),
 		})
 	}
 
@@ -228,7 +135,7 @@ func runExplain(args []string) {
 func printRuleDetail(r RuleMeta) {
 	fixableStr := "No"
 	if r.Fixable {
-		fixableStr = "Yes (supports `buf-plugin-aip fix` and `options.auto_fix`)"
+		fixableStr = "Yes (`buf-plugin-aip fix`, when the result is provably safe)"
 	}
 	defaultStr := "No"
 	if r.IsDefault {

@@ -77,21 +77,7 @@ Available presets:
 - **`AIP_CORE`**: All core rules (default set).
 - **`AIP`**: All 342 AIP rules.
 
-### 2. Auto-Fix via `buf.yaml` (`options.auto_fix`)
-You can enable automatic in-place fixing during `buf lint`. Any machine-fixable violation will be automatically corrected on disk and suppressed from the error list:
-
-```yaml
-version: v2
-lint:
-  use:
-    - AIP_CORE
-plugins:
-  - plugin: buf-plugin-aip
-    options:
-      auto_fix: true
-```
-
-### 3. Targeting a Specific AIP (e.g. AIP-131)
+### 2. Targeting a Specific AIP (e.g. AIP-131)
 ```yaml
 version: v2
 lint:
@@ -167,17 +153,30 @@ buf-plugin-aip check --json ./proto
 ```
 
 ### 2. Auto-Fix (`buf-plugin-aip fix`)
-Automatically resolve machine-fixable violations in-place:
+Fixes only what cannot change the API contract:
+
+- `google.api.method_signature`: corrects or adds it (when the named fields
+  exist and no valid parameter is dropped).
+- `google.api.resource` `singular` and `plural`.
+- `field_behavior = REQUIRED` where protovalidate already requires the field.
+- Trailing comments, moved above the element.
+- `ignore: IGNORE_IF_ZERO_VALUE` on fields that track presence, where it does
+  nothing (`--rule PROTOVALIDATE_REDUNDANT_IGNORE`).
+- Language package options.
+ Renames and
+type changes are reported by `check` but must be made by hand, because their
+references (RPCs, HTTP paths, CEL rules, application code) would break. Nothing
+is written unless the result compiles to an equivalent contract. `buf lint`
+never modifies files.
 ```bash
 # Preview fixes with unified diffs
 buf-plugin-aip fix --dry-run --diff ./proto
 
-# Apply fixes directly
+# Apply fixes
 buf-plugin-aip fix ./proto
 
 # Fix only specific rules or categories
-buf-plugin-aip fix --category AIP_0142 ./proto
-buf-plugin-aip fix --except AIP_0122_NAME_SUFFIX ./proto
+buf-plugin-aip fix --category AIP_CRUD ./proto
 ```
 
 ### 3. Rule Inspector (`buf-plugin-aip explain`)

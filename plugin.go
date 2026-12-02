@@ -38,11 +38,6 @@ func NewSpec() (*check.Spec, error) {
 	}
 
 	aipCategories := make(map[string]string) // "AIP_0131" -> "0131"
-	groupCategoryMap := map[string]string{
-		"core":             categoryAIPCore,
-		"client-libraries": categoryAIPClientLibs,
-	}
-
 	ruleSpecs := make([]*check.RuleSpec, 0, len(registry))
 	for name := range registry {
 		parts := strings.Split(string(name), "::")
@@ -57,31 +52,7 @@ func NewSpec() (*check.Spec, error) {
 		aipCatID := "AIP_" + aipNum
 		aipCategories[aipCatID] = aipNum
 
-		categoryIDs := []string{categoryAIP, aipCatID}
-		if groupCat, ok := groupCategoryMap[group]; ok {
-			categoryIDs = append(categoryIDs, groupCat)
-		}
-
-		// Curated Presets
-		isCRUD := aipNum == "0131" || aipNum == "0132" || aipNum == "0133" || aipNum == "0134" || aipNum == "0135" || aipNum == "0136"
-		if isCRUD {
-			categoryIDs = append(categoryIDs, categoryAIPCRUD)
-		}
-
-		isLanguageRule := strings.HasPrefix(ruleID, "AIP_0191_JAVA_") ||
-			strings.HasPrefix(ruleID, "AIP_0191_CSHARP_") ||
-			strings.HasPrefix(ruleID, "AIP_0191_PHP_") ||
-			strings.HasPrefix(ruleID, "AIP_0191_RUBY_")
-		if group == "core" && !isLanguageRule {
-			categoryIDs = append(categoryIDs, categoryAIPNoLang)
-		}
-
-		isCommentRule := strings.HasPrefix(ruleID, "AIP_0192_")
-		isPrepositionRule := ruleID == "AIP_0140_PREPOSITIONS" || ruleID == "AIP_0136_PREPOSITIONS"
-
-		if group == "core" && !isLanguageRule && !isCommentRule && !isPrepositionRule {
-			categoryIDs = append(categoryIDs, categoryAIPRecommended)
-		}
+		categoryIDs := ruleCategories(name)
 
 		isDefault := group == "core"
 		purpose := fmt.Sprintf("Checks AIP rule %s.", name)
@@ -146,6 +117,46 @@ func NewSpec() (*check.Spec, error) {
 		Categories: categorySpecs,
 		Before:     before(registry),
 	}, nil
+}
+
+// ruleCategories returns every category a rule belongs to. The buf plugin and
+// the standalone commands both use it, so they cannot disagree about presets.
+func ruleCategories(name lint.RuleName) []string {
+	parts := strings.Split(string(name), "::")
+	if len(parts) != 3 {
+		return []string{categoryAIP}
+	}
+	group, aipNum := parts[0], parts[1]
+	ruleID := ruleNameToBufRuleID(name)
+
+	ids := []string{categoryAIP, "AIP_" + aipNum}
+	switch group {
+	case "core":
+		ids = append(ids, categoryAIPCore)
+	case "client-libraries":
+		ids = append(ids, categoryAIPClientLibs)
+	}
+
+	// Curated presets.
+	switch aipNum {
+	case "0131", "0132", "0133", "0134", "0135", "0136":
+		ids = append(ids, categoryAIPCRUD)
+	}
+
+	isLanguageRule := strings.HasPrefix(ruleID, "AIP_0191_JAVA_") ||
+		strings.HasPrefix(ruleID, "AIP_0191_CSHARP_") ||
+		strings.HasPrefix(ruleID, "AIP_0191_PHP_") ||
+		strings.HasPrefix(ruleID, "AIP_0191_RUBY_")
+	if group == "core" && !isLanguageRule {
+		ids = append(ids, categoryAIPNoLang)
+		isCommentRule := strings.HasPrefix(ruleID, "AIP_0192_")
+		isPrepositionRule := ruleID == "AIP_0140_PREPOSITIONS" || ruleID == "AIP_0136_PREPOSITIONS"
+		if !isCommentRule && !isPrepositionRule {
+			ids = append(ids, categoryAIPRecommended)
+		}
+	}
+
+	return ids
 }
 
 func newRuleHandler(ruleID string) check.RuleHandler {

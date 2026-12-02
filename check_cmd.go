@@ -123,6 +123,11 @@ func runCheck(args []string) {
 		os.Exit(1)
 	}
 
+	if err := validateCategories(categoryFilter); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
 	opts := FixOptions{
 		Rules:      ruleFilter,
 		Categories: categoryFilter,
@@ -142,11 +147,11 @@ func runCheck(args []string) {
 			}
 
 			bufID := ruleNameToBufRuleID(prob.RuleID)
-			if !matchesFilter(bufID, string(prob.RuleID), opts) {
+			if !matchesFilter(bufID, prob.RuleID, opts) {
 				continue
 			}
 
-			isFixable := prob.Suggestion != "" && prob.Location != nil && len(prob.Location.Span) >= 3
+			isFixable := canFix(bufID, prob) || extraFixable(bufID, prob)
 			if *fixableOnly && !isFixable {
 				continue
 			}

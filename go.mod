@@ -3,7 +3,7 @@ module github.com/hestiatechnology/buf-plugin-aip
 go 1.26.8
 
 require (
-	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2
+	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2
 	buf.build/go/bufplugin v0.10.0
 	github.com/bufbuild/protocompile v0.14.1
 	github.com/googleapis/api-linter/v2 v2.4.0
